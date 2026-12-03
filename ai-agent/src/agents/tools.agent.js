@@ -3,13 +3,13 @@ import * as z from 'zod';
 import { tool } from 'langchain';
 
 export const listFiles = tool(
-    async () => {
+    async ({}, config) => {
         console.log('==============================================');
         console.log('listFiles tool invoked');
         console.log('==============================================');
 
         const response = await axios.get(
-            'http://sandbox-service-01a20d4e-5c33-77fc-a408-07f459707090:3000/api/list-files',
+            `http://sandbox-service-${config?.context?.projectId}:3000/api/list-files`,
         );
 
         console.log('==============================================');
@@ -21,17 +21,18 @@ export const listFiles = tool(
     {
         name: 'list_files',
         description: 'Lists all files, directories and subdirectories in the working directory.',
+        schema: z.object({}),
     },
 );
 
 export const readFiles = tool(
-    async ({ files }) => {
+    async ({ files }, config) => {
         console.log('==============================================');
         console.log('readFiles tool invoked with files:', files);
         console.log('==============================================');
 
         const response = await axios.get(
-            `http://sandbox-service-01a20d4e-5c33-77fc-a408-07f459707090:3000/api/read-files?files=${files.join(',')}`,
+            `http://sandbox-service-${config?.context?.projectId}:3000/api/read-files?files=${files.join(',')}`,
         );
 
         console.log('==============================================');
@@ -50,13 +51,13 @@ export const readFiles = tool(
 );
 
 export const updateFiles = tool(
-    async ({ files }) => {
+    async ({ updates }, config) => {
         console.log('==============================================');
-        console.log('updateFiles tool invoked with files:', files);
+        console.log('updateFiles tool invoked with updates:', updates);
         console.log('==============================================');
 
         const response = await axios.patch(
-            'http://sandbox-service-01a20d4e-5c33-77fc-a408-07f459707090:3000/api/update-files',
+            `http://sandbox-service-${config?.context?.projectId}:3000/api/update-files`,
             { files },
         );
 
@@ -70,7 +71,7 @@ export const updateFiles = tool(
         name: 'update_files',
         description: 'Updates the content of specified files in the working directory.',
         schema: z.object({
-            files: z.array(
+            updates: z.array(
                 z.object({
                     file: z.string().describe('File path to update'),
                     content: z.string().describe('New content for the file'),
@@ -81,13 +82,13 @@ export const updateFiles = tool(
 );
 
 export const createFiles = tool(
-    async ({ files }) => {
+    async ({ files }, config) => {
         console.log('==============================================');
         console.log('createFiles tool invoked with files:', files);
         console.log('==============================================');
 
         const response = await axios.post(
-            'http://sandbox-service-01a20d4e-5c33-77fc-a408-07f459707090:3000/api/create-files',
+            `http://sandbox-service-${config?.context?.projectId}:3000/api/create-files`,
             { files },
         );
 

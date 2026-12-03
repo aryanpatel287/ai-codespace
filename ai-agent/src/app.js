@@ -1,6 +1,6 @@
 import express from 'express';
 import morgan from 'morgan';
-import { geminiAgent } from './agents/code.agents.js';
+import { geminiAgent, groqAgent } from './agents/code.agents.js';
 
 const app = express();
 
@@ -14,15 +14,47 @@ app.get('/api/ai/healthz', (req, res) => {
 
 app.post('/api/ai/invoke', async (req, res) => {
     try {
-        const { message } = req.body;
-        const response = await geminiAgent.invoke({
-            messages: [
+        const { message, projectId } = req.body;
+
+        if (!message || !projectId) {
+            return res.status(400).json({ message: 'Both message and projectId are required' });
+        }
+
+        let response;
+        try {
+            response = await groqAgent.invoke(
                 {
-                    role: 'user',
-                    content: message,
+                    messages: [
+                        {
+                            role: 'user',
+                            content: message,
+                        },
+                    ],
                 },
-            ],
-        });
+                {
+                    context: {
+                        projectId,
+                    },
+                },
+            );
+        } catch (error) {
+            console.log('Error in groq');
+            response = await geminiAgent.invoke(
+                {
+                    messages: [
+                        {
+                            role: 'user',
+                            content: message,
+                        },
+                    ],
+                },
+                {
+                    context: {
+                        projectId,
+                    },
+                },
+            );
+        }
         res.status(200).json({ message: 'Success', data: response });
     } catch (error) {
         console.error('Error getting response:', error);
