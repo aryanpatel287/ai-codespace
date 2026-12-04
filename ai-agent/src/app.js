@@ -1,6 +1,6 @@
 import express from 'express';
 import morgan from 'morgan';
-import { geminiAgent, groqAgent } from './agents/code.agents.js';
+import { geminiAgent, groqAgent, bedrockAgent } from './agents/code.agents.js';
 
 const app = express();
 
@@ -22,23 +22,6 @@ app.post('/api/ai/invoke', async (req, res) => {
 
         let response;
         try {
-            response = await groqAgent.invoke(
-                {
-                    messages: [
-                        {
-                            role: 'user',
-                            content: message,
-                        },
-                    ],
-                },
-                {
-                    context: {
-                        projectId,
-                    },
-                },
-            );
-        } catch (error) {
-            console.log('Error in groq');
             response = await geminiAgent.invoke(
                 {
                     messages: [
@@ -54,8 +37,11 @@ app.post('/api/ai/invoke', async (req, res) => {
                     },
                 },
             );
+            res.status(200).json({ message: 'Success', data: response });
+        } catch (error) {
+            console.log('Error in gemini');
+            throw error;
         }
-        res.status(200).json({ message: 'Success', data: response });
     } catch (error) {
         console.error('Error getting response:', error);
         res.status(500).json({ message: 'Internal Server Error', error: error.message });

@@ -2,6 +2,7 @@ import { createAgent } from 'langchain';
 import { listFiles, readFiles, updateFiles, createFiles } from './tools.agent.js';
 import { ChatGoogle } from '@langchain/google';
 import { ChatGroq } from '@langchain/groq';
+import { ChatBedrockConverse } from '@langchain/aws';
 import z from 'zod';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -156,7 +157,7 @@ const contextSchema = z.object({
 });
 
 const geminiModel = new ChatGoogle({
-    model: 'gemma-4-31b-it',
+    model: 'gemini-3.5-flash-lite',
     apiKey: process.env.GEMINI_API_KEY,
 }).withConfig({
     recursionLimit: 100,
@@ -185,4 +186,19 @@ const groqAgent = createAgent({
     recursionLimit: 100,
 });
 
-export { geminiAgent, groqAgent };
+const bedrockModel = new ChatBedrockConverse({
+    model: 'openai.gpt-oss-120b-1:0',
+    region: 'ap-south-1',
+    bedrockBearerToken: process.env.BEDROCK_API_KEY,
+});
+
+const bedrockAgent = createAgent({
+    model: bedrockModel,
+    tools: [listFiles, readFiles, updateFiles, createFiles],
+    systemPrompt: systemPrompt,
+    contextSchema: contextSchema,
+}).withConfig({
+    recursionLimit: 100,
+});
+
+export { geminiAgent, groqAgent, bedrockAgent };
