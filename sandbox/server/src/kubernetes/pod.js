@@ -19,7 +19,7 @@ export async function createPod(sandboxId) {
             initContainers: [
                 {
                     image: 'template',
-                    imagePullPolicy: 'IfNotPresent',
+                    imagePullPolicy: 'Always',
                     name: 'init-container',
                     command: ['sh', '-c', 'cp -r /workspace/. /seed/'],
                     volumeMounts: [
@@ -33,7 +33,7 @@ export async function createPod(sandboxId) {
             containers: [
                 {
                     image: 'template',
-                    imagePullPolicy: 'IfNotPresent',
+                    imagePullPolicy: 'Always',
                     name: 'sandbox-container',
                     ports: [{ containerPort: 5173, name: 'http' }],
                     resources: {
@@ -49,7 +49,7 @@ export async function createPod(sandboxId) {
                 },
                 {
                     image: 'sync-agent',
-                    imagePullPolicy: 'IfNotPresent',
+                    imagePullPolicy: 'Always',
                     name: 'sync-agent-container',
                     ports: [{ containerPort: 3000, name: 'http' }],
                     resources: {

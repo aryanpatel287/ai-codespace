@@ -13,42 +13,18 @@ app.get('/api/status/readyz', (req, res) => {
     res.status(200).json({ status: 'ready' });
 });
 
-let proxies = {};
-let agentProxies = {};
-
-function getProxies(sandboxId) {
-    const target = `http://sandbox-service-${sandboxId}`;
-    if (!proxies[sandboxId]) {
-        proxies[sandboxId] = createProxyMiddleware({
-            target,
-            changeOrigin: true,
-            ws: true,
-        });
-    }
-    return proxies[sandboxId];
-}
-
-function getAgentProxies(sandboxId) {
-    const target = `http://sandbox-service-${sandboxId}:3000`;
-    if (!agentProxies[sandboxId]) {
-        agentProxies[sandboxId] = createProxyMiddleware({
-            target,
-            changeOrigin: true,
-            ws: true,
-        });
-    }
-    return agentProxies[sandboxId];
-}
-
-app.use((req, res, next) => {
-    const host = req.headers.host;
-    const sandboxId = host.split('.')[0];
-
-    if (host.split('.')[1] === 'agent') {
-        return getAgentProxies(sandboxId)(req, res, next);
-    }
-
-    return getProxies(sandboxId)(req, res, next);
+export const proxyMiddleware = createProxyMiddleware({
+    router: (req) => {
+        const host = req.headers.host || '';
+        const [sandboxId, subdomainType] = host.split('.');
+        if (subdomainType === 'agent') {
+            return `http://sandbox-service-${sandboxId}:3000`;
+        }
+        return `http://sandbox-service-${sandboxId}`;
+    },
+    changeOrigin: true,
+    ws: true,
 });
 
+app.use(proxyMiddleware);
 export default app;
