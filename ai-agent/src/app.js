@@ -16,35 +16,43 @@ app.post('/api/ai/invoke', async (req, res) => {
     try {
         const { message, projectId } = req.body;
 
+        res.writeHead(200, {
+            'content-type': 'text/event-stream',
+            'cache-control': 'no-cache',
+            connection: 'keep-alive',
+        });
+
         if (!message || !projectId) {
             return res.status(400).json({ message: 'Both message and projectId are required' });
         }
 
-        let response;
-        try {
-            response = await geminiAgent.invoke(
-                {
-                    messages: [
-                        {
-                            role: 'user',
-                            content: message,
-                        },
-                    ],
-                },
-                {
-                    context: {
-                        projectId,
+        const response = await groqAgent.stream(
+            {
+                messages: [
+                    {
+                        role: 'user',
+                        content: message,
                     },
+                ],
+            },
+            {
+                context: {
+                    projectId,
                 },
-            );
-            res.status(200).json({ message: 'Success', data: response });
-        } catch (error) {
-            console.log('Error in gemini');
-            throw error;
+                streamMode: 'custom',
+            },
+        );
+
+        for await (const chunk of response) {
+            res.write('data: ' + JSON.stringify(chunk) + '\n\n');
         }
+
+        res.flushHeaders();
     } catch (error) {
         console.error('Error getting response:', error);
         res.status(500).json({ message: 'Internal Server Error', error: error.message });
+    } finally {
+        res.end();
     }
 });
 

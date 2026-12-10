@@ -8,9 +8,14 @@ export const listFiles = tool(
         console.log('listFiles tool invoked');
         console.log('==============================================');
 
+        const writer = config.writer;
+        writer('listFiles tool invoked');
+
         const response = await axios.get(
             `http://sandbox-service-${config?.context?.projectId}:3000/api/list-files`,
         );
+
+        writer('listFiles tool response:', response.data);
 
         console.log('==============================================');
         console.log('listFiles tool response:', response.data);
@@ -31,9 +36,14 @@ export const readFiles = tool(
         console.log('readFiles tool invoked with files:', files);
         console.log('==============================================');
 
+        const writer = config.writer;
+        writer('readFiles tool invoked with files:', files);
+
         const response = await axios.get(
             `http://sandbox-service-${config?.context?.projectId}:3000/api/read-files?files=${files.join(',')}`,
         );
+
+        writer('readFiles tool response:', response.data);
 
         console.log('==============================================');
         console.log('readFiles tool response:', response.data);
@@ -52,6 +62,9 @@ export const readFiles = tool(
 
 export const updateFiles = tool(
     async ({ updates }, config) => {
+        const writer = config.writer;
+        writer('updateFiles tool invoked with updates:', updates);
+
         console.log('==============================================');
         console.log('updateFiles tool invoked with updates:', updates);
         console.log('==============================================');
@@ -60,6 +73,8 @@ export const updateFiles = tool(
             `http://sandbox-service-${config?.context?.projectId}:3000/api/update-files`,
             { files },
         );
+
+        writer('updateFiles tool response:', response.data);
 
         console.log('==============================================');
         console.log('updateFiles tool response:', response.data);
@@ -87,10 +102,16 @@ export const createFiles = tool(
         console.log('createFiles tool invoked with files:', files);
         console.log('==============================================');
 
+        const writer = config.writer;
+
+        writer('createFiles tool invoked with files:', files);
+
         const response = await axios.post(
             `http://sandbox-service-${config?.context?.projectId}:3000/api/create-files`,
             { files },
         );
+
+        writer('createFiles tool response:', response.data);
 
         console.log('==============================================');
         console.log('createFiles tool response:', response.data);
