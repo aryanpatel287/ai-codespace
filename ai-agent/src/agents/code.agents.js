@@ -187,7 +187,7 @@ const groqAgent = createAgent({
 });
 
 const bedrockModel = new ChatBedrockConverse({
-    model: 'openai.gpt-oss-120b-1:0',
+    model: 'minimax.minimax-m2.5',
     region: 'ap-south-1',
     bedrockBearerToken: process.env.BEDROCK_API_KEY,
 });

@@ -26,7 +26,7 @@ app.post('/api/ai/invoke', async (req, res) => {
             return res.status(400).json({ message: 'Both message and projectId are required' });
         }
 
-        const response = await groqAgent.stream(
+        const response = await bedrockAgent.stream(
             {
                 messages: [
                     {
