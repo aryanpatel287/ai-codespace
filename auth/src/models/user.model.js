@@ -26,15 +26,14 @@ userSchema.pre('validate', function () {
 });
 
 userSchema.pre('save', async function () {
-    if (!this.isModified('password')) return;
-
-    if (this.password.startsWith('$2')) return;
+    if (!this.isModified('password') || !this.password) return;
 
     const hash = await bcrypt.hash(this.password, 10);
     this.password = hash;
 });
 
 userSchema.methods.comparePassword = async function (password) {
+    if (!this.password || typeof password !== 'string') return false;
     return await bcrypt.compare(password, this.password);
 };
 
