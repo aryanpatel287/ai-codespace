@@ -6,7 +6,11 @@ import {
     logoutController,
     updatePassword,
 } from '../controllers/auth.controllers.js';
-import { validateRegister, validateLogin } from '../validators/auth.validators.js';
+import {
+    validateRegister,
+    validateLogin,
+    validateUpdatePassword,
+} from '../validators/auth.validators.js';
 import { protectRoute } from '../middlewares/auth.middleware.js';
 
 const authRouter = Router();
@@ -36,17 +40,17 @@ authRouter.get('/me', protectRoute, getMeController);
 
 /**
  * @route POST /api/auth/logout
- * @desc Logout the currently logged-in user
- * @access Private
+ * @desc Clear auth cookie (idempotent so expired/invalid cookies can also be cleared)
+ * @access Public
  */
-authRouter.post('/logout', protectRoute, logoutController);
+authRouter.post('/logout', logoutController);
 
 /**
  * @route PUT /api/auth/update-password
  * @desc Update the password of the currently logged-in user
  * @access Private
- * @body { email: string, newPassword: string, confirmPassword: string }
+ * @body { currentPassword?: string, newPassword: string, confirmPassword: string }
  */
-authRouter.put('/update-password', protectRoute, updatePassword);
+authRouter.put('/update-password', protectRoute, validateUpdatePassword, updatePassword);
 
 export default authRouter;
