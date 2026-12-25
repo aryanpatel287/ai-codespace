@@ -1,11 +1,11 @@
-import { verifyToken } from '../utils/auth.utils.js';
+import { getCookieOptions, verifyToken } from '../utils/auth.utils.js';
 import { sendResponse } from '../utils/response.utils.js';
 
-export const protectRoute = async (req, res, next) => {
+export function protectRoute(req, res, next) {
     const token = req.cookies?.token;
 
-    if (!token) {
-        return await sendResponse({
+    if (!token || typeof token !== 'string') {
+        return sendResponse({
             res,
             message: 'Unauthorized access',
             success: false,
@@ -13,10 +13,11 @@ export const protectRoute = async (req, res, next) => {
         });
     }
 
-    const decoded = await verifyToken(token);
+    const decoded = verifyToken(token);
 
     if (!decoded) {
-        return await sendResponse({
+        res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
+        return sendResponse({
             res,
             message: 'Unauthorized access',
             success: false,
@@ -24,6 +25,6 @@ export const protectRoute = async (req, res, next) => {
         });
     }
 
-    req.user = decoded;
+    req.user = { _id: decoded._id };
     next();
-};
+}
