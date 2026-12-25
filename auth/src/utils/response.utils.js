@@ -1,4 +1,4 @@
-export async function sendResponse({
+export function sendResponse({
     res,
     message,
     statusCode,
