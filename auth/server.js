@@ -1,6 +1,9 @@
 import app from './src/app.js';
-const PORT = process.env.PORT || 3000;
+import env from './src/config/env.config.js';
+import { connectToDatabase } from './src/config/db.config.js';
 
-app.listen(PORT, () => {
-    console.log(`Auth Server is running on port ${PORT}`);
+connectToDatabase();
+
+app.listen(env.PORT, () => {
+    console.log(`Auth Server is running on port ${env.PORT}`);
 });
