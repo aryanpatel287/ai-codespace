@@ -1,28 +1,13 @@
 import userModel from '../models/user.model.js';
-import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
 import { sendResponse } from '../utils/response.utils.js';
-import env from '../config/env.config.js';
+import { getCookieOptions, signToken, verifyToken } from '../utils/auth.utils.js';
 
-async function sendTokenResponse({ user, message, isRegister }, res) {
-    const token = jwt.sign(
-        {
-            _id: user._id,
-        },
-        env.JWT_SECRET,
-        { expiresIn: '7d' },
-    );
+function sendTokenResponse({ user, message, isRegister }, res) {
+    const token = signToken({ _id: user._id.toString() });
 
-    const cookieOptions = {
-        httpOnly: true,
-        secure: true,
-        sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
-        maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    };
+    res.cookie('token', token, getCookieOptions());
 
-    res.cookie('token', token, cookieOptions);
-
-    await sendResponse({
+    return sendResponse({
         res,
         message,
         statusCode: isRegister ? 201 : 200,
@@ -30,23 +15,48 @@ async function sendTokenResponse({ user, message, isRegister }, res) {
     });
 }
 
+async function isLoggedIn(req, res) {
+    const token = req.cookies?.token;
+    if (!token || typeof token !== 'string') return false;
+
+    const decoded = verifyToken(token);
+    if (!decoded) {
+        res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
+        return false;
+    }
+
+    const exists = await userModel.exists({ _id: decoded._id });
+    if (!exists) {
+        res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
+        return false;
+    }
+
+    sendResponse({
+        res,
+        message: 'User is already logged in',
+        success: true,
+        statusCode: 200,
+    });
+    return true;
+}
+
 async function getMeController(req, res) {
-    const userId = req.user._id;
+    const userId = req.user?._id;
 
     if (!userId) {
-        return await sendResponse({
+        return sendResponse({
             res,
-            message: 'User not found',
+            message: 'Unauthorized access',
             success: false,
-            statusCode: 400,
-            error: 'User ID is missing in the request',
+            statusCode: 401,
         });
     }
 
     const user = await userModel.findById(userId);
 
     if (!user) {
-        return await sendResponse({
+        res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
+        return sendResponse({
             res,
             message: 'User not found',
             success: false,
@@ -54,7 +64,7 @@ async function getMeController(req, res) {
         });
     }
 
-    return await sendResponse({
+    return sendResponse({
         res,
         message: 'User found',
         success: true,
@@ -63,45 +73,26 @@ async function getMeController(req, res) {
     });
 }
 
-async function isLoggedIn(req, res) {
-    const token = req.cookies?.token;
-
-    try {
-        if (token && jwt.verify(token, env.JWT_SECRET)) {
-            return sendResponse({
-                res,
-                message: 'User is already logged in',
-                success: true,
-                statusCode: 200,
-            });
-        }
-    } catch (error) {
-        return false;
-    }
-
-    return false;
-}
-
 async function registerUserController(req, res) {
     if (await isLoggedIn(req, res)) {
         return;
     }
 
-    const { email, password, firstName, lastName } = req.body;
+    const { email, password, firstName, lastName } = req.body ?? {};
 
     if (!email || !password || !firstName || !lastName) {
-        return await sendResponse({
+        return sendResponse({
+            res,
             message: 'email, password, first and last name is required',
             success: false,
             statusCode: 400,
-            res,
         });
     }
 
     const isUserAlreadyExist = await userModel.findOne({ email });
 
     if (isUserAlreadyExist) {
-        return await sendResponse({
+        return sendResponse({
             res,
             message: 'User already exist',
             success: false,
@@ -109,15 +100,13 @@ async function registerUserController(req, res) {
         });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const user = await userModel.create({ email, password, firstName, lastName });
 
-    const user = await userModel.create({ email, password: passwordHash, firstName, lastName });
-
-    return await sendTokenResponse(
+    return sendTokenResponse(
         {
             isRegister: true,
             message: 'User Registered Successfully',
-            user: { email: user.email, _id: user._id },
+            user,
         },
         res,
     );
@@ -128,10 +117,10 @@ async function loginUserController(req, res) {
         return;
     }
 
-    const { email, password } = req.body;
+    const { email, password } = req.body ?? {};
 
     if (!email || !password) {
-        return await sendResponse({
+        return sendResponse({
             res,
             statusCode: 400,
             message: 'Email and password is required',
@@ -142,7 +131,7 @@ async function loginUserController(req, res) {
     const user = await userModel.findOne({ email }).select('+password');
 
     if (!user || !user.password) {
-        return await sendResponse({
+        return sendResponse({
             res,
             statusCode: 401,
             message: 'Invalid credentials',
@@ -153,7 +142,7 @@ async function loginUserController(req, res) {
     const isPasswordMatch = await user.comparePassword(password);
 
     if (!isPasswordMatch) {
-        return await sendResponse({
+        return sendResponse({
             res,
             statusCode: 401,
             message: 'Invalid credentials',
@@ -161,29 +150,16 @@ async function loginUserController(req, res) {
         });
     }
 
-    return await sendTokenResponse(
+    return sendTokenResponse(
         { user, message: 'User logged in successfully', isRegister: false },
         res,
     );
 }
 
-async function logoutController(req, res) {
-    if (!req.cookies?.token) {
-        return await sendResponse({
-            res,
-            message: 'User is not logged in',
-            success: false,
-            statusCode: 400,
-        });
-    }
+function logoutController(req, res) {
+    res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
 
-    res.clearCookie('token', {
-        httpOnly: true,
-        secure: true,
-        sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
-    });
-
-    return await sendResponse({
+    return sendResponse({
         res,
         message: 'User logged out successfully',
         success: true,
@@ -192,19 +168,29 @@ async function logoutController(req, res) {
 }
 
 async function updatePassword(req, res) {
-    const { email, newPassword, confirmPassword } = req.body;
+    const userId = req.user?._id;
+    const { currentPassword, newPassword, confirmPassword } = req.body ?? {};
 
-    if (!email || !newPassword || !confirmPassword) {
-        return await sendResponse({
+    if (!userId) {
+        return sendResponse({
             res,
-            message: 'Email and password are required',
+            message: 'Unauthorized access',
+            success: false,
+            statusCode: 401,
+        });
+    }
+
+    if (!newPassword || !confirmPassword) {
+        return sendResponse({
+            res,
+            message: 'New password and confirmation are required',
             success: false,
             statusCode: 400,
         });
     }
 
     if (newPassword !== confirmPassword) {
-        return await sendResponse({
+        return sendResponse({
             res,
             message: 'Passwords do not match',
             success: false,
@@ -212,10 +198,11 @@ async function updatePassword(req, res) {
         });
     }
 
-    const user = await userModel.findOne({ email }).select('+password');
+    const user = await userModel.findById(userId).select('+password');
 
     if (!user) {
-        return await sendResponse({
+        res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
+        return sendResponse({
             res,
             message: 'User not found',
             success: false,
@@ -223,10 +210,31 @@ async function updatePassword(req, res) {
         });
     }
 
+    if (user.password) {
+        if (!currentPassword) {
+            return sendResponse({
+                res,
+                message: 'Current password is required',
+                success: false,
+                statusCode: 400,
+            });
+        }
+
+        const isCurrentMatch = await user.comparePassword(currentPassword);
+        if (!isCurrentMatch) {
+            return sendResponse({
+                res,
+                message: 'Current password is incorrect',
+                success: false,
+                statusCode: 401,
+            });
+        }
+    }
+
     user.password = newPassword;
     await user.save();
 
-    return await sendResponse({
+    return sendResponse({
         res,
         message: 'Password updated successfully',
         success: true,
