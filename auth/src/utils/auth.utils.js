@@ -4,8 +4,8 @@ import env from '../config/env.config.js';
 
 export const COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-export function signToken(payload) {
-    return jwt.sign(payload, env.JWT_SECRET, { expiresIn: '7d' });
+export function signToken(payload, { expiresIn = '7d' } = {}) {
+    return jwt.sign(payload, env.JWT_SECRET, { expiresIn });
 }
 
 export function verifyToken(token) {

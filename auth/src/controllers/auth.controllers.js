@@ -1,6 +1,11 @@
 import userModel from '../models/user.model.js';
 import { sendResponse } from '../utils/response.utils.js';
+import { registrationEmailTemplate } from '../utils/email.utils.js';
 import { getCookieOptions, signToken, verifyToken } from '../utils/auth.utils.js';
+import { sendEmail } from '../mail/mail.service.js';
+import env from '../config/env.config.js';
+import crypto from 'node:crypto';
+import redis from '../config/cache.config.js';
 
 function sendTokenResponse({ user, message, isRegister }, res) {
     const token = signToken({ _id: user._id.toString() });
@@ -102,12 +107,94 @@ async function registerUserController(req, res) {
 
     const user = await userModel.create({ email, password, firstName, lastName });
 
-    return sendTokenResponse(
-        {
-            isRegister: true,
-            message: 'User Registered Successfully',
-            user,
-        },
+    const rawToken = crypto.randomBytes(32).toString('hex');
+
+    const verificationLink = `${req.protocol}://${env.SERVER_URL}/api/auth/verify-email?token=${rawToken}`;
+
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    await redis.set(
+        `emailVerification:${tokenHash}`,
+        JSON.stringify({ _id: user._id, email: user.email }),
+        'EX',
+        24 * 60 * 60, // 24 hours in seconds
+    );
+
+    await sendEmail({
+        to: user.email,
+        subject: 'Verify your email',
+        html: registrationEmailTemplate(user.firstName, verificationLink),
+    });
+
+    return sendResponse({
+        res,
+        message: 'User registered successfully. Please check your email to verify your account.',
+        statusCode: 201,
+        success: true,
+    });
+}
+
+async function verifyEmailController(req, res) {
+    const { token } = req.query;
+
+    if (!token || typeof token !== 'string') {
+        return sendResponse({
+            res,
+            message: 'Verification token is invalid or missing',
+            success: false,
+            statusCode: 400,
+        });
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const key = `emailVerification:${tokenHash}`;
+    const userDataString = await redis.getdel(key);
+
+    if (!userDataString) {
+        return sendResponse({
+            res,
+            message: 'Invalid or expired verification token',
+            success: false,
+            statusCode: 400,
+        });
+    }
+
+    let userData;
+    try {
+        userData = JSON.parse(userDataString);
+    } catch {
+        return sendResponse({
+            res,
+            message: 'Invalid verification token payload',
+            success: false,
+            statusCode: 400,
+        });
+    }
+    const user = await userModel.findOne({ _id: userData._id, email: userData.email });
+
+    if (!user) {
+        return sendResponse({
+            res,
+            message: 'User not found',
+            success: false,
+            statusCode: 404,
+        });
+    }
+
+    if (user.isEmailVerified) {
+        return sendResponse({
+            res,
+            message: 'Email is already verified',
+            success: true,
+            statusCode: 200,
+        });
+    }
+
+    user.isEmailVerified = true;
+    await user.save({ validateModifiedOnly: true });
+
+    return await sendTokenResponse(
+        { user, message: 'Email verified successfully', isRegister: false },
         res,
     );
 }
@@ -248,4 +335,5 @@ export {
     loginUserController,
     logoutController,
     updatePassword,
+    verifyEmailController,
 };

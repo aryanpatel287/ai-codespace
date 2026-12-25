@@ -5,6 +5,7 @@ import {
     registerUserController,
     logoutController,
     updatePassword,
+    verifyEmailController,
 } from '../controllers/auth.controllers.js';
 import {
     validateRegister,
@@ -30,6 +31,14 @@ authRouter.post('/register', validateRegister, registerUserController);
  * @body { email: string, password: string }
  */
 authRouter.post('/login', validateLogin, loginUserController);
+
+/**
+ * @route POST /api/auth/verify-email/token=?
+ * @desc Verify a user's email
+ * @access Public
+ * @query { token: string }
+ */
+authRouter.get('/verify-email', verifyEmailController);
 
 /**
  * @route GET /api/auth/me
