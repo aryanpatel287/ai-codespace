@@ -1,16 +1,15 @@
 import { body, validationResult } from 'express-validator';
 import { sendResponse } from '../utils/response.utils.js';
 
-async function validateRequest(req, res, next) {
+function validateRequest(req, res, next) {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
-        return await sendResponse({
+        return sendResponse({
             res,
-            error: errors.array().map((err) => {
-                const path = err.path;
-                const message = err.msg;
-                return { path, message };
-            }),
+            error: errors.array().map((err) => ({
+                path: err.path,
+                message: err.msg,
+            })),
             success: false,
             message: 'Invalid request body',
             statusCode: 400,
@@ -20,30 +19,89 @@ async function validateRequest(req, res, next) {
     next();
 }
 
-export const validateRegister = [
-    body('email').notEmpty().isEmail().withMessage('Please provide a valid email'),
-    body('password')
+const emailField = () =>
+    body('email')
+        .exists({ values: 'null' })
+        .withMessage('Email is required')
+        .bail()
+        .isString()
+        .withMessage('Email must be a string')
+        .bail()
+        .trim()
         .notEmpty()
-        .isLength({ min: 8 })
-        .withMessage('Password must be at least 8 characters long'),
-    body('firstName')
-        .notEmpty()
-        .isLength({ min: 3 })
-        .withMessage('First name must be at least 3 characters long'),
-    body('lastName')
-        .notEmpty()
-        .isLength({ min: 3 })
-        .withMessage('Last name must be at least 3 characters long'),
+        .withMessage('Email is required')
+        .bail()
+        .isEmail()
+        .withMessage('Please provide a valid email');
 
+const nameField = (field, label) =>
+    body(field)
+        .exists({ values: 'null' })
+        .withMessage(`${label} is required`)
+        .bail()
+        .isString()
+        .withMessage(`${label} must be a string`)
+        .bail()
+        .trim()
+        .notEmpty()
+        .withMessage(`${label} is required`)
+        .bail()
+        .isLength({ min: 3 })
+        .withMessage(`${label} must be at least 3 characters long`);
+
+const newPasswordField = (field, label = 'Password') =>
+    body(field)
+        .exists({ values: 'null' })
+        .withMessage(`${label} is required`)
+        .bail()
+        .isString()
+        .withMessage(`${label} must be a string`)
+        .bail()
+        .notEmpty()
+        .withMessage(`${label} is required`)
+        .bail()
+        .isLength({ min: 8, max: 72 })
+        .withMessage(`${label} must be between 8 and 72 characters long`);
+
+export const validateRegister = [
+    emailField(),
+    newPasswordField('password'),
+    nameField('firstName', 'First name'),
+    nameField('lastName', 'Last name'),
     validateRequest,
 ];
 
 export const validateLogin = [
-    body('email').notEmpty().isEmail().withMessage('Please provide a valid email'),
+    emailField(),
     body('password')
+        .exists({ values: 'null' })
+        .withMessage('Password is required')
+        .bail()
+        .isString()
+        .withMessage('Password must be a string')
+        .bail()
         .notEmpty()
-        .isLength({ min: 8 })
-        .withMessage('Password must be at least 8 characters long'),
+        .withMessage('Password is required'),
+    validateRequest,
+];
 
+export const validateUpdatePassword = [
+    body('currentPassword')
+        .optional()
+        .isString()
+        .withMessage('Current password must be a string'),
+    newPasswordField('newPassword', 'New password'),
+    body('confirmPassword')
+        .exists({ values: 'null' })
+        .withMessage('Confirm password is required')
+        .bail()
+        .isString()
+        .withMessage('Confirm password must be a string')
+        .bail()
+        .notEmpty()
+        .withMessage('Confirm password is required')
+        .bail()
+        .custom((value, { req }) => value === req.body?.newPassword)
+        .withMessage('Passwords do not match'),
     validateRequest,
 ];
