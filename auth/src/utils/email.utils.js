@@ -1,14 +1,14 @@
-const registrationEmailTemplate = (firstName, verificationLink) => {
-    const escapeHtml = (unsafe) => {
-        if (typeof unsafe !== 'string') return '';
-        return unsafe
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#039;');
-    };
+const escapeHtml = (unsafe) => {
+    if (typeof unsafe !== 'string') return '';
+    return unsafe
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+};
 
+const registrationEmailTemplate = (firstName, verificationLink) => {
     return `
         <html>
             <body>
@@ -24,4 +24,20 @@ const registrationEmailTemplate = (firstName, verificationLink) => {
     `;
 };
 
-export { registrationEmailTemplate };
+const forgotPasswordEmailTemplate = (firstName, resetLink) => {
+    return `
+        <html>
+            <body>
+                <h1>Reset Your Password, ${escapeHtml(firstName)}!</h1>
+                <p>You have requested to reset your password. Please click the link below to reset it:</p>
+                <a href="${escapeHtml(resetLink)}">Reset Password</a>
+
+                <p>${escapeHtml(resetLink)}</p>
+
+                <p>If you did not request a password reset, please ignore this email.</p>
+            </body>
+        </html>
+    `;
+};
+
+export { registrationEmailTemplate, forgotPasswordEmailTemplate };

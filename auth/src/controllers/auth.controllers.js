@@ -1,6 +1,6 @@
 import userModel from '../models/user.model.js';
 import { sendResponse } from '../utils/response.utils.js';
-import { registrationEmailTemplate } from '../utils/email.utils.js';
+import { registrationEmailTemplate, forgotPasswordEmailTemplate } from '../utils/email.utils.js';
 import { getCookieOptions, signToken, verifyToken } from '../utils/auth.utils.js';
 import { sendEmail } from '../mail/mail.service.js';
 import env from '../config/env.config.js';
@@ -254,7 +254,127 @@ function logoutController(req, res) {
     });
 }
 
-async function updatePassword(req, res) {
+async function forgotPasswordController(req, res) {
+    const { email } = req.body ?? {};
+
+    if (!email) {
+        return sendResponse({
+            res,
+            message: 'Email is required',
+            success: false,
+            statusCode: 400,
+        });
+    }
+
+    const user = await userModel.findOne({ email });
+
+    if (!user) {
+        return sendResponse({
+            res,
+            message: 'User not found',
+            success: false,
+            statusCode: 404,
+        });
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+
+    const resetLink = `${req.protocol}://${env.SERVER_URL}/reset-password?token=${rawToken}`;
+
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    await redis.set(
+        `passwordReset:${tokenHash}`,
+        JSON.stringify({ _id: user._id, email: user.email }),
+        'EX',
+        60 * 60, // 1 hour in seconds
+    );
+
+    await sendEmail({
+        to: user.email,
+        subject: 'Password Reset Request',
+        html: forgotPasswordEmailTemplate(user.firstName, resetLink),
+    });
+
+    return sendResponse({
+        res,
+        message: 'Password reset email sent successfully',
+        success: true,
+        statusCode: 200,
+    });
+}
+
+async function resetPasswordController(req, res) {
+    const { token } = req.query;
+
+    if (!token || typeof token !== 'string') {
+        return sendResponse({
+            res,
+            message: 'Token is invalid or missing',
+            success: false,
+            statusCode: 400,
+        });
+    }
+    const { newPassword, confirmPassword } = req.body ?? {};
+
+    if (!newPassword || !confirmPassword) {
+        return sendResponse({
+            res,
+            message: 'New password and confirmation are required',
+            success: false,
+            statusCode: 400,
+        });
+    }
+
+    if (newPassword !== confirmPassword) {
+        return sendResponse({
+            res,
+            message: 'Passwords do not match',
+            success: false,
+            statusCode: 400,
+        });
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+    const userDataString = await redis.getdel(`passwordReset:${tokenHash}`);
+
+    const userData = JSON.parse(userDataString);
+
+    if (!userData) {
+        return sendResponse({
+            res,
+            message: 'Invalid or expired token',
+            success: false,
+            statusCode: 400,
+        });
+    }
+
+    const user = await userModel
+        .findOne({ _id: userData._id, email: userData.email })
+        .select('+password');
+
+    if (!user) {
+        return sendResponse({
+            res,
+            message: 'User not found',
+            success: false,
+            statusCode: 404,
+        });
+    }
+
+    user.password = newPassword;
+    await user.save();
+
+    return sendResponse({
+        res,
+        message: 'Password reset successfully',
+        success: true,
+        statusCode: 200,
+    });
+}
+
+async function updatePasswordController(req, res) {
     const userId = req.user?._id;
     const { currentPassword, newPassword, confirmPassword } = req.body ?? {};
 
@@ -334,6 +454,8 @@ export {
     registerUserController,
     loginUserController,
     logoutController,
-    updatePassword,
+    updatePasswordController,
     verifyEmailController,
+    resetPasswordController,
+    forgotPasswordController,
 };

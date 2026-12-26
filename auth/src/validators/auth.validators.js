@@ -86,10 +86,7 @@ export const validateLogin = [
 ];
 
 export const validateUpdatePassword = [
-    body('currentPassword')
-        .optional()
-        .isString()
-        .withMessage('Current password must be a string'),
+    body('currentPassword').optional().isString().withMessage('Current password must be a string'),
     newPasswordField('newPassword', 'New password'),
     body('confirmPassword')
         .exists({ values: 'null' })
@@ -105,3 +102,5 @@ export const validateUpdatePassword = [
         .withMessage('Passwords do not match'),
     validateRequest,
 ];
+
+export const validateForgotPassword = [emailField(), validateRequest];

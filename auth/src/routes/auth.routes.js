@@ -4,13 +4,16 @@ import {
     loginUserController,
     registerUserController,
     logoutController,
-    updatePassword,
+    updatePasswordController,
     verifyEmailController,
+    forgotPasswordController,
+    resetPasswordController,
 } from '../controllers/auth.controllers.js';
 import {
     validateRegister,
     validateLogin,
     validateUpdatePassword,
+    validateForgotPassword,
 } from '../validators/auth.validators.js';
 import { protectRoute } from '../middlewares/auth.middleware.js';
 
@@ -60,6 +63,23 @@ authRouter.post('/logout', logoutController);
  * @access Private
  * @body { currentPassword?: string, newPassword: string, confirmPassword: string }
  */
-authRouter.put('/update-password', protectRoute, validateUpdatePassword, updatePassword);
+authRouter.put('/update-password', protectRoute, validateUpdatePassword, updatePasswordController);
+
+/**
+ * @route POST /api/auth/forgot-password
+ * @desc Email reset password link
+ * @access Public
+ * @body { email: string }
+ */
+authRouter.post('/forgot-password', validateForgotPassword, forgotPasswordController);
+
+/**
+ * @route POST /api/auth/reset-password
+ * @desc Reset the password of a user
+ * @access Public
+ * @query { token: string }
+ * @body { newPassword: string, confirmPassword: string }
+ */
+authRouter.post('/reset-password', validateUpdatePassword, resetPasswordController);
 
 export default authRouter;
