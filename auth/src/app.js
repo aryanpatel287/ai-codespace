@@ -6,8 +6,11 @@ import cookieParser from 'cookie-parser';
 import env from './config/env.config.js';
 import authRouter from './routes/auth.routes.js';
 import { sendResponse } from './utils/response.utils.js';
+import { globalAuthLimiter } from './config/ratelimit.config.js';
 
 const app = express();
+
+app.set('trust proxy', 1);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -31,7 +34,7 @@ app.get('/api/status/health', (req, res) => {
     res.status(200).json({ status: 'ok' });
 });
 
-app.use('/api/auth', authRouter);
+app.use('/api/auth', globalAuthLimiter, authRouter);
 
 app.use((req, res) => {
     return sendResponse({
