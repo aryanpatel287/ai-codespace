@@ -1,11 +1,97 @@
+import crypto from 'node:crypto';
+import mongoose from 'mongoose';
 import userModel from '../models/user.model.js';
 import { sendResponse } from '../utils/response.utils.js';
-import { registrationEmailTemplate, forgotPasswordEmailTemplate } from '../utils/email.utils.js';
-import { getCookieOptions, signToken, verifyToken } from '../utils/auth.utils.js';
+import {
+    registrationEmailTemplate,
+    forgotPasswordEmailTemplate,
+    passwordChangedEmailTemplate,
+} from '../utils/email.utils.js';
+import {
+    blacklistToken,
+    getCookieOptions,
+    hashToken,
+    isTokenBlacklisted,
+    signToken,
+    verifyToken,
+} from '../utils/auth.utils.js';
+import {
+    deleteRedisKey,
+    getRedisJSON,
+    setCooldown,
+    setRedisJSON,
+} from '../utils/cache.utils.js';
 import { sendEmail } from '../mail/mail.service.js';
 import env from '../config/env.config.js';
-import crypto from 'node:crypto';
-import redis from '../config/cache.config.js';
+
+const EMAIL_VERIFY_TTL_SECONDS = 24 * 60 * 60; // 24 hours
+const PASSWORD_RESET_TTL_SECONDS = 15 * 60; // 15 minutes
+const EMAIL_COOLDOWN_SECONDS = 60; // 1 minute
+
+const GENERIC_FORGOT_PASSWORD_MSG =
+    'If an account with that email exists, a password reset link has been sent.';
+
+async function issueSingleUseToken({ prefix, userPrefix, user, ttlSeconds }) {
+    const userKey = `${userPrefix}:${user._id}`;
+    const previousHash = await getRedisJSON(userKey);
+    if (previousHash) {
+        await deleteRedisKey(`${prefix}:${previousHash}`);
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashToken(rawToken);
+
+    await setRedisJSON(
+        `${prefix}:${tokenHash}`,
+        { _id: user._id.toString(), email: user.email },
+        ttlSeconds,
+    );
+    await setRedisJSON(userKey, tokenHash, ttlSeconds);
+
+    return rawToken;
+}
+
+async function consumeSingleUseToken({ prefix, userPrefix, rawToken }) {
+    const tokenHash = hashToken(rawToken);
+    const data = await getRedisJSON(`${prefix}:${tokenHash}`, { del: true });
+
+    if (
+        !data ||
+        typeof data._id !== 'string' ||
+        !mongoose.Types.ObjectId.isValid(data._id) ||
+        typeof data.email !== 'string'
+    ) {
+        return null;
+    }
+
+    await deleteRedisKey(`${userPrefix}:${data._id}`);
+    return data;
+}
+
+async function invalidatePendingResetToken(userId) {
+    const userKey = `passwordResetUser:${userId}`;
+    const oldHash = await getRedisJSON(userKey, { del: true });
+    if (oldHash) {
+        await deleteRedisKey(`passwordReset:${oldHash}`);
+    }
+}
+
+async function sendVerificationEmail(user) {
+    const rawToken = await issueSingleUseToken({
+        prefix: 'emailVerification',
+        userPrefix: 'emailVerificationUser',
+        user,
+        ttlSeconds: EMAIL_VERIFY_TTL_SECONDS,
+    });
+
+    const verificationLink = `${env.SERVER_URL}/api/auth/verify-email?token=${rawToken}`;
+
+    await sendEmail({
+        to: user.email,
+        subject: 'Verify your email',
+        html: registrationEmailTemplate(user.firstName, verificationLink),
+    });
+}
 
 function sendTokenResponse({ user, message, isRegister }, res) {
     const token = signToken({ _id: user._id.toString() });
@@ -26,6 +112,11 @@ async function isLoggedIn(req, res) {
 
     const decoded = verifyToken(token);
     if (!decoded) {
+        res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
+        return false;
+    }
+
+    if (await isTokenBlacklisted(token)) {
         res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
         return false;
     }
@@ -106,25 +197,7 @@ async function registerUserController(req, res) {
     }
 
     const user = await userModel.create({ email, password, firstName, lastName });
-
-    const rawToken = crypto.randomBytes(32).toString('hex');
-
-    const verificationLink = `${req.protocol}://${env.SERVER_URL}/api/auth/verify-email?token=${rawToken}`;
-
-    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-
-    await redis.set(
-        `emailVerification:${tokenHash}`,
-        JSON.stringify({ _id: user._id, email: user.email }),
-        'EX',
-        24 * 60 * 60, // 24 hours in seconds
-    );
-
-    await sendEmail({
-        to: user.email,
-        subject: 'Verify your email',
-        html: registrationEmailTemplate(user.firstName, verificationLink),
-    });
+    await sendVerificationEmail(user);
 
     return sendResponse({
         res,
@@ -146,11 +219,13 @@ async function verifyEmailController(req, res) {
         });
     }
 
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const key = `emailVerification:${tokenHash}`;
-    const userDataString = await redis.getdel(key);
+    const userData = await consumeSingleUseToken({
+        prefix: 'emailVerification',
+        userPrefix: 'emailVerificationUser',
+        rawToken: token,
+    });
 
-    if (!userDataString) {
+    if (!userData) {
         return sendResponse({
             res,
             message: 'Invalid or expired verification token',
@@ -159,41 +234,22 @@ async function verifyEmailController(req, res) {
         });
     }
 
-    let userData;
-    try {
-        userData = JSON.parse(userDataString);
-    } catch {
-        return sendResponse({
-            res,
-            message: 'Invalid verification token payload',
-            success: false,
-            statusCode: 400,
-        });
-    }
-    const user = await userModel.findOne({ _id: userData._id, email: userData.email });
+    const user = await userModel.findOneAndUpdate(
+        { _id: userData._id, email: userData.email, isEmailVerified: false },
+        { $set: { isEmailVerified: true } },
+        { returnDocument: 'after' },
+    );
 
     if (!user) {
         return sendResponse({
             res,
-            message: 'User not found',
+            message: 'Invalid, expired, or already used verification token',
             success: false,
-            statusCode: 404,
+            statusCode: 400,
         });
     }
 
-    if (user.isEmailVerified) {
-        return sendResponse({
-            res,
-            message: 'Email is already verified',
-            success: true,
-            statusCode: 200,
-        });
-    }
-
-    user.isEmailVerified = true;
-    await user.save({ validateModifiedOnly: true });
-
-    return await sendTokenResponse(
+    return sendTokenResponse(
         { user, message: 'Email verified successfully', isRegister: false },
         res,
     );
@@ -226,6 +282,7 @@ async function loginUserController(req, res) {
         });
     }
 
+    // Verify password BEFORE revealing email verification status.
     const isPasswordMatch = await user.comparePassword(password);
 
     if (!isPasswordMatch) {
@@ -237,13 +294,32 @@ async function loginUserController(req, res) {
         });
     }
 
+    if (!user.isEmailVerified) {
+        return sendResponse({
+            res,
+            statusCode: 403,
+            message: 'Email is not verified. Please verify your email before logging in.',
+            success: false,
+            isEmailVerified: false,
+        });
+    }
+
     return sendTokenResponse(
         { user, message: 'User logged in successfully', isRegister: false },
         res,
     );
 }
 
-function logoutController(req, res) {
+async function logoutController(req, res) {
+    const token = req.cookies?.token;
+
+    if (token && typeof token === 'string') {
+        const decoded = verifyToken(token);
+        if (decoded) {
+            await blacklistToken(token, decoded);
+        }
+    }
+
     res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
 
     return sendResponse({
@@ -268,44 +344,40 @@ async function forgotPasswordController(req, res) {
 
     const user = await userModel.findOne({ email });
 
-    if (!user) {
-        return sendResponse({
-            res,
-            message: 'User not found',
-            success: false,
-            statusCode: 404,
-        });
+    if (user) {
+        const canSend = await setCooldown(
+            `passwordResetCooldown:${user._id}`,
+            EMAIL_COOLDOWN_SECONDS,
+        );
+
+        if (canSend) {
+            const rawToken = await issueSingleUseToken({
+                prefix: 'passwordReset',
+                userPrefix: 'passwordResetUser',
+                user,
+                ttlSeconds: PASSWORD_RESET_TTL_SECONDS,
+            });
+
+            const resetLink = `${env.CLIENT_URL}/reset-password?token=${rawToken}`;
+
+            await sendEmail({
+                to: user.email,
+                subject: 'Password Reset Request',
+                html: forgotPasswordEmailTemplate(user.firstName, resetLink),
+            });
+        }
     }
-
-    const rawToken = crypto.randomBytes(32).toString('hex');
-
-    const resetLink = `${req.protocol}://${env.SERVER_URL}/reset-password?token=${rawToken}`;
-
-    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-
-    await redis.set(
-        `passwordReset:${tokenHash}`,
-        JSON.stringify({ _id: user._id, email: user.email }),
-        'EX',
-        60 * 60, // 1 hour in seconds
-    );
-
-    await sendEmail({
-        to: user.email,
-        subject: 'Password Reset Request',
-        html: forgotPasswordEmailTemplate(user.firstName, resetLink),
-    });
 
     return sendResponse({
         res,
-        message: 'Password reset email sent successfully',
+        message: GENERIC_FORGOT_PASSWORD_MSG,
         success: true,
         statusCode: 200,
     });
 }
 
 async function resetPasswordController(req, res) {
-    const { token } = req.query;
+    const { token, newPassword, confirmPassword } = req.body ?? {};
 
     if (!token || typeof token !== 'string') {
         return sendResponse({
@@ -315,7 +387,6 @@ async function resetPasswordController(req, res) {
             statusCode: 400,
         });
     }
-    const { newPassword, confirmPassword } = req.body ?? {};
 
     if (!newPassword || !confirmPassword) {
         return sendResponse({
@@ -335,11 +406,11 @@ async function resetPasswordController(req, res) {
         });
     }
 
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-
-    const userDataString = await redis.getdel(`passwordReset:${tokenHash}`);
-
-    const userData = JSON.parse(userDataString);
+    const userData = await consumeSingleUseToken({
+        prefix: 'passwordReset',
+        userPrefix: 'passwordResetUser',
+        rawToken: token,
+    });
 
     if (!userData) {
         return sendResponse({
@@ -350,9 +421,7 @@ async function resetPasswordController(req, res) {
         });
     }
 
-    const user = await userModel
-        .findOne({ _id: userData._id, email: userData.email })
-        .select('+password');
+    const user = await userModel.findOne({ _id: userData._id, email: userData.email });
 
     if (!user) {
         return sendResponse({
@@ -366,9 +435,17 @@ async function resetPasswordController(req, res) {
     user.password = newPassword;
     await user.save();
 
+    res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
+
+    sendEmail({
+        to: user.email,
+        subject: 'Your password was reset',
+        html: passwordChangedEmailTemplate(user.firstName),
+    }).catch((err) => console.error('Failed to send password reset confirmation:', err));
+
     return sendResponse({
         res,
-        message: 'Password reset successfully',
+        message: 'Password reset successfully. Please log in with your new password.',
         success: true,
         statusCode: 200,
     });
@@ -440,10 +517,19 @@ async function updatePasswordController(req, res) {
 
     user.password = newPassword;
     await user.save();
+    await invalidatePendingResetToken(user._id.toString());
+
+    res.clearCookie('token', getCookieOptions({ includeMaxAge: false }));
+
+    sendEmail({
+        to: user.email,
+        subject: 'Your password was changed',
+        html: passwordChangedEmailTemplate(user.firstName),
+    }).catch((err) => console.error('Failed to send password change notification:', err));
 
     return sendResponse({
         res,
-        message: 'Password updated successfully',
+        message: 'Password updated successfully. Please log in again.',
         success: true,
         statusCode: 200,
     });

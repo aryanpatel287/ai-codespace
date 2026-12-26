@@ -40,4 +40,20 @@ const forgotPasswordEmailTemplate = (firstName, resetLink) => {
     `;
 };
 
-export { registrationEmailTemplate, forgotPasswordEmailTemplate };
+const passwordChangedEmailTemplate = (firstName) => {
+    return `
+        <html>
+            <body>
+                <h1>Password Changed, ${escapeHtml(firstName)}</h1>
+                <p>Your account password was just changed.</p>
+                <p>If you did not make this change, please reset your password immediately and contact support.</p>
+            </body>
+        </html>
+    `;
+};
+
+export {
+    registrationEmailTemplate,
+    forgotPasswordEmailTemplate,
+    passwordChangedEmailTemplate,
+};

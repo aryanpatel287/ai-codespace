@@ -21,6 +21,10 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.pre('validate', function () {
+    if (!this.isNew && !this.isModified('googleId') && !this.isModified('password')) {
+        return;
+    }
+
     if (!this.googleId && !this.password) {
         this.invalidate('password', 'Either Google authentication or a password is required');
     }

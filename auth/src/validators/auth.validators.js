@@ -104,3 +104,30 @@ export const validateUpdatePassword = [
 ];
 
 export const validateForgotPassword = [emailField(), validateRequest];
+
+export const validateResetPassword = [
+    body('token')
+        .exists({ values: 'null' })
+        .withMessage('Reset token is required')
+        .bail()
+        .isString()
+        .withMessage('Reset token must be a string')
+        .bail()
+        .trim()
+        .notEmpty()
+        .withMessage('Reset token is required'),
+    newPasswordField('newPassword', 'New password'),
+    body('confirmPassword')
+        .exists({ values: 'null' })
+        .withMessage('Confirm password is required')
+        .bail()
+        .isString()
+        .withMessage('Confirm password must be a string')
+        .bail()
+        .notEmpty()
+        .withMessage('Confirm password is required')
+        .bail()
+        .custom((value, { req }) => value === req.body?.newPassword)
+        .withMessage('Passwords do not match'),
+    validateRequest,
+];
